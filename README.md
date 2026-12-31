@@ -41,6 +41,21 @@ macOS chỉ cho chỉnh độ sáng của màn hình built-in; với màn hình 
 - Cắm/rút màn hình thì menu tự cập nhật (chờ 1.5s cho sắp xếp màn hình ổn định rồi mới dò, vì monitor đang khởi động không trả lời DDC).
 - Riêng phần slider không cần cấp quyền gì thêm.
 
+### HiDPI, độ phân giải và tần số quét
+
+Dưới các slider, mỗi màn hình có thêm:
+
+- **HiDPI** (chỉ màn ngoài) — vẽ giao diện ở mật độ 2x nên chữ mịn hơn, mà kích thước mọi thứ giữ nguyên. macOS không cho bật HiDPI ở cỡ dùng được trên màn 1080p/1440p, nên Tide tạo một **màn hình ảo** gấp đôi số pixel rồi cho màn thật mirror nó. Màn nào có sẵn mode HiDPI ở đúng cỡ đó thì dùng luôn, không cần màn ảo.
+- **Resolution** — các độ phân giải, nhóm theo tỷ lệ khung hình (16:9, 16:10, 4:3…), tỷ lệ đang dùng nằm trên cùng.
+- **Refresh Rate** — các tần số quét (Hz) màn hỗ trợ ở độ phân giải hiện tại. Ẩn đi nếu chỉ có một mức.
+
+Vài điều nên biết:
+
+- Bật HiDPI hoặc đổi Hz thì Tide hỏi có giữ không; không trả lời trong 15 giây là tự quay về như cũ, phòng khi màn hoặc cáp không kham nổi và tối đen.
+- HiDPI bằng màn ảo chỉ tồn tại khi Tide đang chạy: thoát app là màn về như thường, mở lại hoặc cắm lại màn thì Tide tự bật lại. Độ phân giải và Hz thường thì macOS tự nhớ.
+- HiDPI không thêm pixel cho tấm nền: hình được vẽ gấp đôi rồi thu lại, nên mịn hơn chứ không nét bằng màn Retina thật, và GPU phải làm việc nhiều hơn.
+- Không bật được HiDPI bằng màn ảo khi màn đang xoay dọc. `CGVirtualDisplay` là API riêng của macOS; nếu bản macOS sau bỏ nó thì mục HiDPI tự ẩn.
+
 ### Phím âm lượng cho loa màn hình
 
 Khi chọn output âm thanh là màn hình ngoài, phím tăng/giảm âm lượng trên bàn phím **không làm gì cả** — macOS hiện dấu cấm. Lý do: thiết bị audio của màn hình qua HDMI/DisplayPort thường không có thuộc tính âm lượng nào để hệ thống chỉnh.

@@ -44,13 +44,18 @@ struct DisplayInfo {
         return ids.compactMap { id in
             // A mirrored secondary shows the primary's image, so exposing
             // its own brightness slider would be a control with no visible
-            // effect. Skip it.
-            guard CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay else { return nil }
+            // effect. Skip it — except when what it mirrors is Tide's own
+            // HiDPI canvas (see DisplayModeController): then the monitor is
+            // the real thing, and the canvas is what to leave out.
+            guard !DisplayModeController.isVirtual(id) else { return nil }
+            let mirrored = CGDisplayMirrorsDisplay(id)
+            guard mirrored == kCGNullDirectDisplay || DisplayModeController.isVirtual(mirrored) else { return nil }
 
             let isBuiltIn = CGDisplayIsBuiltin(id) != 0
             return DisplayInfo(
                 id: id,
-                name: names[id] ?? (isBuiltIn ? "Built-in Display" : "External Display"),
+                name: DisplayModeController.nameOfMonitorShowingVirtualDisplay(id) ?? names[id]
+                    ?? (isBuiltIn ? "Built-in Display" : "External Display"),
                 isBuiltIn: isBuiltIn,
                 vendorNumber: CGDisplayVendorNumber(id),
                 modelNumber: CGDisplayModelNumber(id),

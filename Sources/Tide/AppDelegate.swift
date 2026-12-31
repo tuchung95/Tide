@@ -14,12 +14,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Brightness sliders by display, so they can be re-synced when the
     /// menu opens (see menuWillOpen).
     private var brightnessSliders: [CGDirectDisplayID: MenuSliderView] = [:]
+    private var displayModeMenus: [DisplayModeMenu] = []
 
     private let networkMonitor = NetworkMonitor()
     private let scrollDirectionManager = ScrollDirectionManager()
     private let keyRemapper = KeyRemapper()
     private let copySoundManager = CopySoundManager()
     private let displayController = DisplayController()
+    private let displayModeController = DisplayModeController()
     private lazy var volumeKeyManager = MonitorVolumeKeyManager(displayController: displayController)
     private let volumeHUD = VolumeHUD()
     private let screenshotManager = ScreenshotManager()
@@ -91,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.rebuildDisplaySection()
         }
         displayController.start()
+        displayModeController.start()
 
         // Same silent-at-launch treatment as the scroll tap: if the
         // Accessibility permission has gone away, retry quietly in the
@@ -133,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A software gamma dim survives the process that installed it, so
         // quitting without this would leave the display stuck dim.
         displayController.shutDown()
+        displayModeController.shutDown()
         // Same story for key remaps: they live in the keyboard driver and
         // would otherwise stay until the next restart.
         keyRemapper.removeAll()
@@ -145,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (displayID, brightness) in displayController.refreshFastValues() {
             brightnessSliders[displayID]?.setValue(brightness)
         }
+        displayModeMenus.forEach { $0.refresh() }
 
         if let info = publicNetworkInfo {
             applyPublicNetworkInfo(info)
@@ -426,6 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         displayMenuItems.removeAll()
         brightnessSliders.removeAll()
+        displayModeMenus.removeAll()
 
         let displays = displayController.displays
         guard !displays.isEmpty else { return }
@@ -469,6 +475,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self?.displayController.setVolume(value, forDisplayID: id)
                 })
             }
+
+            let modeMenu = DisplayModeMenu(info: display.info, controller: displayModeController)
+            displayModeMenus.append(modeMenu)
+            modeMenu.items.forEach(insert)
         }
 
         insert(.separator())

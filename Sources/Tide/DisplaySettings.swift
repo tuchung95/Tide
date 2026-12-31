@@ -20,6 +20,7 @@ enum DisplaySettingsStore {
     private static let forceGammaKey = "Display.forceGamma"
     private static let useVolumeKeysKey = "Display.useVolumeKeys"
     private static let gammaBrightnessKeyPrefix = "Display.brightness."
+    private static let virtualHiDPIKeyPrefix = "Display.hiDPI."
 
     /// Master switch for the whole Displays section of the menu. On by
     /// default: unlike the scroll reversal, nothing here needs a
@@ -59,5 +60,23 @@ enum DisplaySettingsStore {
 
     static func setGammaBrightness(_ value: Float, for key: String) {
         defaults.set(Double(min(max(value, 0), 1)), forKey: gammaBrightnessKeyPrefix + key)
+    }
+
+    /// The HiDPI setup Tide has to recreate for this display, or nil if it
+    /// has none. Stored for the same reason as the gamma value: it goes
+    /// away with the app (see DisplayModeController). Modes the monitor
+    /// offers by itself are remembered by macOS.
+    static func virtualHiDPI(for key: String) -> (size: DisplaySize, refreshRate: Double)? {
+        guard let saved = defaults.dictionary(forKey: virtualHiDPIKeyPrefix + key),
+              let width = saved["width"] as? Int, let height = saved["height"] as? Int,
+              width > 0, height > 0, let refreshRate = saved["refreshRate"] as? Double
+        else { return nil }
+        return (DisplaySize(width: width, height: height), refreshRate)
+    }
+
+    static func setVirtualHiDPI(_ value: (size: DisplaySize, refreshRate: Double)?, for key: String) {
+        defaults.set(value.map {
+            ["width": $0.size.width, "height": $0.size.height, "refreshRate": $0.refreshRate] as [String: Any]
+        }, forKey: virtualHiDPIKeyPrefix + key)
     }
 }
