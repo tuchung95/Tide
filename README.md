@@ -46,13 +46,14 @@ macOS chỉ cho chỉnh độ sáng của màn hình built-in; với màn hình 
 Dưới các slider, mỗi màn hình có thêm:
 
 - **HiDPI** (chỉ màn ngoài) — vẽ giao diện ở mật độ 2x nên chữ mịn hơn, mà kích thước mọi thứ giữ nguyên. macOS không cho bật HiDPI ở cỡ dùng được trên màn 1080p/1440p, nên Tide tạo một **màn hình ảo** gấp đôi số pixel rồi cho màn thật mirror nó. Màn nào có sẵn mode HiDPI ở đúng cỡ đó thì dùng luôn, không cần màn ảo.
-- **Resolution** — các độ phân giải, nhóm theo tỷ lệ khung hình (16:9, 16:10, 4:3…), tỷ lệ đang dùng nằm trên cùng.
+- **Resolution** — các độ phân giải, nhóm theo tỷ lệ khung hình (16:9, 16:10, 4:3…), tỷ lệ đang dùng nằm trên cùng. Màn có tấm nền 3:2 (vd. 2520×1680) khi bật HiDPI có thêm các cỡ 3:2 lấp đầy màn: 1350×900, 1440×960, 1500×1000, 1680×1120, 1800×1200, 1920×1280… — macOS chỉ cho sẵn đúng một cỡ.
 - **Refresh Rate** — các tần số quét (Hz) màn hỗ trợ ở độ phân giải hiện tại. Ẩn đi nếu chỉ có một mức.
 
 Vài điều nên biết:
 
 - Bật HiDPI hoặc đổi Hz thì Tide hỏi có giữ không; không trả lời trong 15 giây là tự quay về như cũ, phòng khi màn hoặc cáp không kham nổi và tối đen.
 - HiDPI bằng màn ảo chỉ tồn tại khi Tide đang chạy: thoát app là màn về như thường, mở lại hoặc cắm lại màn thì Tide tự bật lại. Độ phân giải và Hz thường thì macOS tự nhớ.
+- Khi dùng màn ảo, Tide đặt tín hiệu ra màn thật đúng độ phân giải tấm nền và Hz đã chọn. Nếu để macOS tự chọn lúc mirror thì nó hay hạ xuống 60 Hz, và cờ "native" của nó có thể trỏ nhầm sang 1920×1080.
 - HiDPI không thêm pixel cho tấm nền: hình được vẽ gấp đôi rồi thu lại, nên mịn hơn chứ không nét bằng màn Retina thật, và GPU phải làm việc nhiều hơn.
 - Không bật được HiDPI bằng màn ảo khi màn đang xoay dọc. `CGVirtualDisplay` là API riêng của macOS; nếu bản macOS sau bỏ nó thì mục HiDPI tự ẩn.
 

@@ -45,6 +45,8 @@ final class DisplayModeController {
         let name: String
         let size: DisplaySize
         let refreshRate: Double
+        /// The mode the monitor itself should be in meanwhile.
+        let signal: CGDisplayMode
         /// What the monitor offers by itself, from before it started
         /// mirroring — see ownModes(of:).
         let monitorModes: [CGDisplayMode]
@@ -70,6 +72,12 @@ final class DisplayModeController {
     /// reconnected or the user asks again: every attempt changes the
     /// screen setup, which would trigger the next attempt.
     private var failedRestores: Set<CGDirectDisplayID> = []
+    /// Monitors whose signal was put right since it was last seen to be
+    /// right. One try each, or a monitor that won't take it would flicker
+    /// forever.
+    private var signalsCorrected: Set<CGDirectDisplayID> = []
+    /// By DisplayInfo.persistenceKey; a panel doesn't change.
+    private var panelSizes: [String: DisplaySize] = [:]
     private var screenChangeObserver: NSObjectProtocol?
     private var reconcileWorkItem: DispatchWorkItem?
 
@@ -88,6 +96,9 @@ final class DisplayModeController {
     }
 
     func shutDown() {
+        // First, or the change below would bring them straight back.
+        if let screenChangeObserver { NotificationCenter.default.removeObserver(screenChangeObserver) }
+        screenChangeObserver = nil
         reconcileWorkItem?.cancel()
         Self.canvases.removeAll()
     }
@@ -114,6 +125,8 @@ final class DisplayModeController {
             } else if CGDisplayMirrorsDisplay(id) != canvas.virtual.id, !mirror(canvas.virtual.id, on: id) {
                 Self.canvases[id] = nil
                 failedRestores.insert(id)
+            } else {
+                correctSignal(to: id, showing: canvas)
             }
         }
 
@@ -131,20 +144,36 @@ final class DisplayModeController {
         }
     }
 
+    /// macOS picks a signal of its own whenever mirroring starts over, as
+    /// it can after a sleep.
+    private func correctSignal(to id: CGDirectDisplayID, showing canvas: Canvas) {
+        let current = CGDisplayCopyDisplayMode(id)
+        let isRight = current?.pixelWidth == canvas.signal.pixelWidth
+            && current?.pixelHeight == canvas.signal.pixelHeight
+            && Self.isSameRate(current?.refreshRate ?? 0, canvas.signal.refreshRate)
+        if isRight {
+            signalsCorrected.remove(id)
+        } else if signalsCorrected.insert(id).inserted {
+            _ = setSignal(of: id, to: canvas.signal)
+        }
+    }
+
     // MARK: - Reading
 
     func state(of info: DisplayInfo) -> State? {
         let modes = Self.ownModes(of: info.id)
         let canChangeHiDPI = supportsVirtualHiDPI(info)
+        let hiDPISizes = Self.sorted(Self.sizes(in: modes).union(canChangeHiDPI ? extraHiDPISizes(for: info) : []))
 
         if let canvas = Self.canvases[info.id] {
             return State(
                 size: canvas.size,
-                refreshRate: canvas.refreshRate,
+                // What the monitor is really getting, not what was asked for.
+                refreshRate: CGDisplayCopyDisplayMode(info.id)?.refreshRate ?? canvas.refreshRate,
                 isHiDPI: true,
                 canChangeHiDPI: canChangeHiDPI,
-                sizes: Self.sizes(in: modes),
-                refreshRates: Self.rates(in: Self.panelModes(modes))
+                sizes: hiDPISizes,
+                refreshRates: Self.rates(in: Self.panelModes(modes, panel: panelSize(of: info)))
             )
         }
 
@@ -156,18 +185,42 @@ final class DisplayModeController {
             canChangeHiDPI: canChangeHiDPI,
             // With HiDPI off, a size that only exists as HiDPI would
             // quietly turn it back on.
-            sizes: Self.sizes(in: current.isHiDPI || !canChangeHiDPI ? modes : modes.filter { !$0.isHiDPI }),
+            sizes: current.isHiDPI || !canChangeHiDPI
+                ? hiDPISizes
+                : Self.sorted(Self.sizes(in: modes.filter { !$0.isHiDPI })),
             refreshRates: Self.rates(in: modes.filter {
                 $0.size == current.size && $0.pixelWidth == current.pixelWidth
             })
         )
     }
 
+    private func panelSize(of info: DisplayInfo) -> DisplaySize? {
+        if let known = panelSizes[info.persistenceKey] { return known }
+        let size = PanelResolution.read(for: info)
+        panelSizes[info.persistenceKey] = size
+        return size
+    }
+
+    /// On a 3:2 panel macOS offers a single 3:2 size, exactly half the
+    /// panel's pixels, and fills the list with sizes that leave black bars.
+    /// These fill the screen; a virtual display makes them possible.
+    private func extraHiDPISizes(for info: DisplayInfo) -> [DisplaySize] {
+        guard let panel = panelSize(of: info), panel.aspectLabel == "3:2" else { return [] }
+        return [1350, 1440, 1500, 1620, 1680, 1800, 1920, 2160, 2400, 2520, 2880, 3000]
+            .filter { $0 <= panel.width }
+            .map { DisplaySize(width: $0, height: $0 * 2 / 3) }
+    }
+
     // MARK: - Changing
 
     func setSize(_ size: DisplaySize, of info: DisplayInfo) {
         guard let state = state(of: info), size != state.size else { return }
-        change(info, size: size, refreshRate: state.refreshRate, hiDPI: state.isHiDPI, confirm: false)
+        // The first virtual display is worth asking about however it came
+        // to be needed; from one to the next, the signal stays the same.
+        let needsFirstCanvas = state.isHiDPI && Self.canvases[info.id] == nil && !hasOwnMode(info, size, hiDPI: true)
+        change(
+            info, size: size, refreshRate: state.refreshRate, hiDPI: state.isHiDPI, confirm: needsFirstCanvas
+        )
     }
 
     func setRefreshRate(_ rate: Double, of info: DisplayInfo) {
@@ -223,8 +276,7 @@ final class DisplayModeController {
         hiDPI: Bool,
         completion: @escaping (Bool) -> Void
     ) {
-        let hasOwnMode = Self.ownModes(of: info.id).contains { $0.size == size && $0.isHiDPI == hiDPI }
-        if !hasOwnMode, hiDPI, supportsVirtualHiDPI(info) {
+        if !hasOwnMode(info, size, hiDPI: hiDPI), hiDPI, supportsVirtualHiDPI(info) {
             showVirtualDisplay(on: info, size: size, refreshRate: refreshRate, completion: completion)
             return
         }
@@ -236,11 +288,15 @@ final class DisplayModeController {
                     let matching = modes.filter { $0.size == size && $0.isHiDPI == hiDPI }
                     if !matching.isEmpty { return matching }
                     // Turning HiDPI off at a size that only exists as
-                    // HiDPI lands on the panel's own resolution.
-                    return hiDPI ? modes.filter { $0.size == size } : Self.panelModes(modes)
+                    // HiDPI lands on the best plain resolution.
+                    return hiDPI ? modes.filter { $0.size == size } : Self.plainModes(modes)
                 }
             }, then: completion)
         }
+    }
+
+    private func hasOwnMode(_ info: DisplayInfo, _ size: DisplaySize, hiDPI: Bool) -> Bool {
+        Self.ownModes(of: info.id).contains { $0.size == size && $0.isHiDPI == hiDPI }
     }
 
     // MARK: - Virtual displays
@@ -260,7 +316,9 @@ final class DisplayModeController {
         // Read before the old canvas goes: a monitor halfway out of a
         // mirroring setup reports no modes at all.
         let modes = Self.ownModes(of: info.id)
-        guard let panelMode = Self.closest(to: refreshRate, in: Self.panelModes(modes)) else { return completion(false) }
+        guard let panelMode = Self.closest(
+            to: refreshRate, in: Self.panelModes(modes, panel: panelSize(of: info))
+        ) else { return completion(false) }
         let rate = panelMode.refreshRate > 0 ? panelMode.refreshRate : 60
 
         removeCanvas(of: info.id) { [weak self] in
@@ -273,15 +331,23 @@ final class DisplayModeController {
             ) else { return completion(false) }
 
             Self.canvases[info.id] = Canvas(
-                virtual: virtual, name: info.name, size: size, refreshRate: rate, monitorModes: modes
+                virtual: virtual, name: info.name, size: size, refreshRate: rate,
+                signal: panelMode, monitorModes: modes
             )
             self.wait(until: {
-                Self.onlineDisplayIDs().contains(virtual.id)
-                    && self.setMode(of: info.id, closestTo: rate, from: Self.panelModes)
-                    && self.mirror(virtual.id, on: info.id)
+                Self.onlineDisplayIDs().contains(virtual.id) && self.mirror(virtual.id, on: info.id)
             }) { succeeded in
-                if !succeeded { Self.canvases[info.id] = nil }
-                completion(succeeded)
+                guard succeeded else {
+                    Self.canvases[info.id] = nil
+                    return completion(false)
+                }
+                // Only now: starting to mirror makes macOS pick a signal by
+                // itself, often a lower resolution at 60 Hz, whatever the
+                // monitor was set to before.
+                self.wait(until: { self.setSignal(of: info.id, to: panelMode) }) { isSet in
+                    if !isSet { NSLog("Tide: \"\(info.name)\" keeps the signal macOS picked") }
+                    completion(true)
+                }
             }
         }
     }
@@ -302,6 +368,13 @@ final class DisplayModeController {
             return true
         }
         return configure(.permanently) { CGConfigureDisplayWithDisplayMode($0, id, mode, nil) }
+    }
+
+    /// Sets what a mirroring monitor receives; the desktop stays the size
+    /// of the virtual display. For this app only, so the monitor returns to
+    /// the user's own mode when the virtual display goes.
+    private func setSignal(of id: CGDirectDisplayID, to mode: CGDisplayMode) -> Bool {
+        configure(.forAppOnly) { CGConfigureDisplayWithDisplayMode($0, id, mode, nil) }
     }
 
     /// Takes down the virtual display a monitor is showing, if any, and
@@ -429,8 +502,16 @@ final class DisplayModeController {
         return modes.filter { $0.isUsableForDesktopGUI() }
     }
 
-    /// The modes at the panel's own resolution, pixel for pixel.
-    private static func panelModes(_ modes: [CGDisplayMode]) -> [CGDisplayMode] {
+    /// The modes that light every pixel of the panel. While a virtual
+    /// display is mirrored only the pixels matter, so one that macOS offers
+    /// solely as HiDPI is as good as any.
+    private static func panelModes(_ modes: [CGDisplayMode], panel: DisplaySize?) -> [CGDisplayMode] {
+        let exact = modes.filter { $0.pixelWidth == panel?.width && $0.pixelHeight == panel?.height }
+        return exact.isEmpty ? plainModes(modes) : exact
+    }
+
+    /// The modes at the best resolution that isn't HiDPI.
+    private static func plainModes(_ modes: [CGDisplayMode]) -> [CGDisplayMode] {
         let plain = modes.filter { !$0.isHiDPI }
         let native = plain.filter { $0.ioFlags & UInt32(kDisplayModeNativeFlag) != 0 }
         let pool = native.isEmpty ? plain : native
@@ -438,9 +519,13 @@ final class DisplayModeController {
         return plain.filter { $0.size == size }
     }
 
+    private static func sizes(in modes: [CGDisplayMode]) -> Set<DisplaySize> {
+        Set(modes.map(\.size))
+    }
+
     /// Largest first.
-    private static func sizes(in modes: [CGDisplayMode]) -> [DisplaySize] {
-        Set(modes.map(\.size)).sorted { ($0.width, $0.height) > ($1.width, $1.height) }
+    private static func sorted(_ sizes: Set<DisplaySize>) -> [DisplaySize] {
+        sizes.sorted { ($0.width, $0.height) > ($1.width, $1.height) }
     }
 
     /// Fastest first.
