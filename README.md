@@ -53,8 +53,8 @@ Vài điều nên biết:
 
 - Bật HiDPI hoặc đổi Hz thì Tide hỏi có giữ không; không trả lời trong 15 giây là tự quay về như cũ, phòng khi màn hoặc cáp không kham nổi và tối đen.
 - HiDPI bằng màn ảo chỉ tồn tại khi Tide đang chạy: thoát app là màn về như thường, mở lại hoặc cắm lại màn thì Tide tự bật lại. Độ phân giải và Hz thường thì macOS tự nhớ.
-- Khi dùng màn ảo, Tide đặt tín hiệu ra màn thật đúng độ phân giải tấm nền và Hz đã chọn. Nếu để macOS tự chọn lúc mirror thì nó hay hạ xuống 60 Hz, và cờ "native" của nó có thể trỏ nhầm sang 1920×1080.
-- HiDPI bằng màn ảo cần quyền **Screen Recording**. Trên Apple Silicon, con trỏ chuột hay biến mất khi màn thật mirror màn ảo; macOS chỉ vẽ con trỏ thẳng vào hình khi có một bản ghi màn hình cần đến nó, nên Tide giữ một bản ghi 16×16 px, tối đa 1 khung/giây, và bỏ đi ngay. macOS sẽ hiện biểu tượng đang ghi màn hình. Chưa có quyền thì Tide không bật màn ảo; các cỡ màn có sẵn không cần quyền này.
+- Khi dùng màn ảo, macOS quyết định tín hiệu ra màn thật và dựa vào độ phân giải "native" mà màn tự khai trong EDID. Có màn khai sai: tấm nền 2520×1680 (3:2) @90Hz nhưng ghi native là 1920×1080 và kích thước 16:9, nên chỉ nhận được 1080p @60Hz. Gặp màn như vậy, Tide đưa cho macOS một bản EDID đã sửa trong lúc dùng màn ảo, và trả lại bản gốc khi thoát hoặc khi về cỡ có sẵn. Không ghi gì vào màn hình; màn tắt khoảng một giây mỗi lần đổi. Chỉ có trên Apple Silicon.
+- Tide không ép tín hiệu theo cách khác, vì khi đó con trỏ chuột biến mất trên Apple Silicon.
 - HiDPI không thêm pixel cho tấm nền: hình được vẽ gấp đôi rồi thu lại, nên mịn hơn chứ không nét bằng màn Retina thật, và GPU phải làm việc nhiều hơn.
 - Không bật được HiDPI bằng màn ảo khi màn đang xoay dọc. `CGVirtualDisplay` là API riêng của macOS; nếu bản macOS sau bỏ nó thì mục HiDPI tự ẩn.
 
