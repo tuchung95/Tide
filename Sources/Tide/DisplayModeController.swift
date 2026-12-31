@@ -50,6 +50,8 @@ final class DisplayModeController {
         /// What the monitor offers by itself, from before it started
         /// mirroring — see ownModes(of:).
         let monitorModes: [CGDisplayMode]
+        /// Nil only until it's set up, or after macOS ended it.
+        var cursor: SoftwareCursor?
     }
 
     /// Virtual displays in use, by the real monitor showing each one.
@@ -79,6 +81,7 @@ final class DisplayModeController {
     /// By DisplayInfo.persistenceKey; a panel doesn't change.
     private var panelSizes: [String: DisplaySize] = [:]
     private var screenChangeObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
     private var reconcileWorkItem: DispatchWorkItem?
 
     // MARK: - Lifecycle
@@ -92,6 +95,15 @@ final class DisplayModeController {
         ) { [weak self] _ in
             self?.scheduleReconcile()
         }
+        // What failed while the screens were off deserves another try.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.failedRestores.removeAll()
+            self?.scheduleReconcile()
+        }
         reconcile()
     }
 
@@ -99,6 +111,8 @@ final class DisplayModeController {
         // First, or the change below would bring them straight back.
         if let screenChangeObserver { NotificationCenter.default.removeObserver(screenChangeObserver) }
         screenChangeObserver = nil
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
         reconcileWorkItem?.cancel()
         Self.canvases.removeAll()
     }
@@ -123,8 +137,9 @@ final class DisplayModeController {
                 // windows to get lost on.
                 Self.canvases[id] = nil
             } else if CGDisplayMirrorsDisplay(id) != canvas.virtual.id, !mirror(canvas.virtual.id, on: id) {
-                Self.canvases[id] = nil
-                failedRestores.insert(id)
+                giveUpCanvas(of: id)
+            } else if canvas.cursor == nil, !keepCursorVisible(on: id) {
+                giveUpCanvas(of: id)
             } else {
                 correctSignal(to: id, showing: canvas)
             }
@@ -133,7 +148,7 @@ final class DisplayModeController {
         // One at a time: bringing one up changes the screen setup, which
         // leads back here for the next.
         for info in DisplayInfo.onlineDisplays() where Self.canvases[info.id] == nil {
-            guard !failedRestores.contains(info.id), supportsVirtualHiDPI(info),
+            guard !failedRestores.contains(info.id), supportsVirtualHiDPI(info), SoftwareCursor.isAllowed,
                   let saved = DisplaySettingsStore.virtualHiDPI(for: info.persistenceKey)
             else { continue }
             showVirtualDisplay(on: info, size: saved.size, refreshRate: saved.refreshRate) { [weak self] succeeded in
@@ -142,6 +157,31 @@ final class DisplayModeController {
             }
             return
         }
+    }
+
+    private func giveUpCanvas(of id: CGDirectDisplayID) {
+        Self.canvases[id] = nil
+        failedRestores.insert(id)
+    }
+
+    /// Returns false when the pointer can't be guaranteed, in which case
+    /// the virtual display has to go: a desktop without a pointer is worse
+    /// than one at the wrong size.
+    private func keepCursorVisible(on id: CGDirectDisplayID) -> Bool {
+        guard let virtualID = Self.canvases[id]?.virtual.id else { return false }
+        let cursor = SoftwareCursor(on: virtualID) { [weak self] in
+            guard let self, let canvas = Self.canvases[id], canvas.virtual.id == virtualID else { return }
+            // Ended right after it started: it would only happen again.
+            if let cursor = canvas.cursor, -cursor.startedAt.timeIntervalSinceNow < 5 {
+                NSLog("Tide: can't keep the pointer visible on \"\(canvas.name)\"; leaving virtual HiDPI")
+                self.giveUpCanvas(of: id)
+            } else {
+                Self.canvases[id]?.cursor = nil
+                self.scheduleReconcile()
+            }
+        }
+        Self.canvases[id]?.cursor = cursor
+        return cursor != nil
     }
 
     /// macOS picks a signal of its own whenever mirroring starts over, as
@@ -217,7 +257,7 @@ final class DisplayModeController {
         guard let state = state(of: info), size != state.size else { return }
         // The first virtual display is worth asking about however it came
         // to be needed; from one to the next, the signal stays the same.
-        let needsFirstCanvas = state.isHiDPI && Self.canvases[info.id] == nil && !hasOwnMode(info, size, hiDPI: true)
+        let needsFirstCanvas = Self.canvases[info.id] == nil && needsCanvas(info, size, hiDPI: state.isHiDPI)
         change(
             info, size: size, refreshRate: state.refreshRate, hiDPI: state.isHiDPI, confirm: needsFirstCanvas
         )
@@ -238,6 +278,9 @@ final class DisplayModeController {
     ///   monitor or cable showing nothing.
     private func change(_ info: DisplayInfo, size: DisplaySize, refreshRate: Double, hiDPI: Bool, confirm: Bool) {
         guard !isBusy, let previous = state(of: info) else { return }
+        guard SoftwareCursor.isAllowed || !needsCanvas(info, size, hiDPI: hiDPI) else {
+            return askForScreenRecording()
+        }
         failedRestores.remove(info.id)
 
         let finish: (Bool) -> Void = { [weak self] succeeded in
@@ -276,7 +319,7 @@ final class DisplayModeController {
         hiDPI: Bool,
         completion: @escaping (Bool) -> Void
     ) {
-        if !hasOwnMode(info, size, hiDPI: hiDPI), hiDPI, supportsVirtualHiDPI(info) {
+        if needsCanvas(info, size, hiDPI: hiDPI) {
             showVirtualDisplay(on: info, size: size, refreshRate: refreshRate, completion: completion)
             return
         }
@@ -295,8 +338,9 @@ final class DisplayModeController {
         }
     }
 
-    private func hasOwnMode(_ info: DisplayInfo, _ size: DisplaySize, hiDPI: Bool) -> Bool {
-        Self.ownModes(of: info.id).contains { $0.size == size && $0.isHiDPI == hiDPI }
+    private func needsCanvas(_ info: DisplayInfo, _ size: DisplaySize, hiDPI: Bool) -> Bool {
+        hiDPI && supportsVirtualHiDPI(info)
+            && !Self.ownModes(of: info.id).contains { $0.size == size && $0.isHiDPI }
     }
 
     // MARK: - Virtual displays
@@ -346,7 +390,9 @@ final class DisplayModeController {
                 // monitor was set to before.
                 self.wait(until: { self.setSignal(of: info.id, to: panelMode) }) { isSet in
                     if !isSet { NSLog("Tide: \"\(info.name)\" keeps the signal macOS picked") }
-                    completion(true)
+                    let isUsable = self.keepCursorVisible(on: info.id)
+                    if !isUsable { Self.canvases[info.id] = nil }
+                    completion(isUsable)
                 }
             }
         }
@@ -373,8 +419,16 @@ final class DisplayModeController {
     /// Sets what a mirroring monitor receives; the desktop stays the size
     /// of the virtual display. For this app only, so the monitor returns to
     /// the user's own mode when the virtual display goes.
-    private func setSignal(of id: CGDirectDisplayID, to mode: CGDisplayMode) -> Bool {
-        configure(.forAppOnly) { CGConfigureDisplayWithDisplayMode($0, id, mode, nil) }
+    ///
+    /// `wanted` only says which mode: one from before the last change to
+    /// the mirroring can be refused, so its current twin is what's used.
+    private func setSignal(of id: CGDirectDisplayID, to wanted: CGDisplayMode) -> Bool {
+        let twin = Self.usableModes(of: id).first {
+            $0.size == wanted.size && $0.pixelWidth == wanted.pixelWidth && $0.pixelHeight == wanted.pixelHeight
+                && Self.isSameRate($0.refreshRate, wanted.refreshRate)
+        }
+        guard let twin else { return false }
+        return configure(.forAppOnly) { CGConfigureDisplayWithDisplayMode($0, id, twin, nil) }
     }
 
     /// Takes down the virtual display a monitor is showing, if any, and
@@ -464,6 +518,23 @@ final class DisplayModeController {
             let response = alert.runModal()
             timer.invalidate()
             completion(response == .alertSecondButtonReturn)
+        }
+    }
+
+    private func askForScreenRecording() {
+        RunLoop.main.perform {
+            // Puts Tide in the list in System Settings, and asks the first time.
+            CGRequestScreenCaptureAccess()
+            let alert = NSAlert()
+            alert.messageText = "This size needs Screen Recording permission"
+            alert.informativeText = "The monitor doesn’t offer this HiDPI size by itself, so Tide draws it on a virtual display. Without the permission, macOS may hide the mouse pointer there. Tide doesn’t keep or look at anything it records.\n\nTurn Tide on under Screen Recording, reopen it, then choose the size again."
+            alert.addButton(withTitle: "Open System Settings")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn,
+               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                NSWorkspace.shared.open(url)
+            }
         }
     }
 
