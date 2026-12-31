@@ -60,6 +60,10 @@ final class DisplayController {
         let control: Control
     }
 
+    /// The colour match being tried out right now, by display. Not saved
+    /// until the user says so (see ColorMatchController). Main thread only.
+    private var previewedColorMatches: [CGDirectDisplayID: ColorMatch] = [:]
+
     private var isRefreshing = false
     private var needsAnotherRefresh = false
     /// How many of the delayed second attempts below this run of discovery
@@ -108,10 +112,13 @@ final class DisplayController {
     /// it, so without this a dimmed display would stay dim with no app
     /// left to undo it.
     func shutDown() {
-        GammaDimmer.releaseAll()
+        GammaRamp.releaseAll()
     }
 
     private func screenParametersChanged() {
+        // Discovery puts the ramps back too, but only seconds from now,
+        // and until then the colours would be visibly off.
+        GammaRamp.reapply()
         // A monitor arriving or leaving is a fresh situation, so the
         // delayed retries are all available again.
         retriesSpent = 0
@@ -119,6 +126,7 @@ final class DisplayController {
     }
 
     private func wokeFromSleep() {
+        GammaRamp.reapply()
         retriesSpent = 0
         scheduleRefresh(after: Self.wakeSettleDelay)
     }
@@ -142,7 +150,7 @@ final class DisplayController {
         guard DisplaySettingsStore.isEnabled else {
             displays = []
             lock.lock(); transports.removeAll(); lock.unlock()
-            GammaDimmer.releaseAll()
+            GammaRamp.releaseAll()
             onDisplaysChanged?()
             return
         }
@@ -222,7 +230,7 @@ final class DisplayController {
     private func applyProbeResults(_ results: [ProbeResult]) {
         let liveIDs = Set(results.map { $0.info.id })
         for id in transportKeys() where !liveIDs.contains(id) {
-            GammaDimmer.release(displayID: id)
+            GammaRamp.release(displayID: id)
         }
 
         lock.lock()
@@ -230,8 +238,11 @@ final class DisplayController {
         pendingWrites = pendingWrites.filter { liveIDs.contains($0.key.displayID) }
         lock.unlock()
 
+        previewedColorMatches = previewedColorMatches.filter { liveIDs.contains($0.key) }
+
         displays = results.map { result in
             var brightness = result.brightness
+            var ramp = GammaRamp.Adjustment()
 
             // Only the software-dimmed case gets a saved value restored.
             // macOS remembers the built-in panel's brightness and a DDC
@@ -241,10 +252,13 @@ final class DisplayController {
             // monitor's own buttons. A gamma ramp, by contrast, is gone
             // the moment the app quits or the cable is pulled.
             if case .gamma = result.transport,
-               let saved = DisplaySettingsStore.gammaBrightness(for: result.info.persistenceKey),
-               saved < 1 {
+               let saved = DisplaySettingsStore.gammaBrightness(for: result.info.persistenceKey) {
                 brightness = saved
-                write(.brightness, value: saved, displayID: result.info.id, transport: result.transport)
+                ramp.brightness = saved
+            }
+            if !result.info.isBuiltIn {
+                ramp.colorMatch = colorMatch(for: result.info)
+                GammaRamp.set(ramp, displayID: result.info.id)
             }
 
             return ManagedDisplay(
@@ -410,7 +424,7 @@ final class DisplayController {
             BuiltInBrightness.set(displayID: displayID, brightness: value)
         case .gamma:
             guard control == .brightness else { return }
-            GammaDimmer.apply(displayID: displayID, brightness: value)
+            GammaRamp.setBrightness(value, displayID: displayID)
         case .ddc:
             enqueueDDCWrite(control, value: value, displayID: displayID)
         case nil:
@@ -463,5 +477,22 @@ final class DisplayController {
     /// to whatever this particular panel expects.
     private func scale(_ value: Float, to maximum: UInt16) -> UInt16 {
         UInt16(min(max((value * Float(maximum)).rounded(), 0), Float(maximum)))
+    }
+
+    // MARK: - Colour match
+
+    func colorMatch(for info: DisplayInfo) -> ColorMatch {
+        previewedColorMatches[info.id] ?? DisplaySettingsStore.colorMatch(for: info.persistenceKey)
+    }
+
+    /// Shows `match` without saving it; nil goes back to the saved one.
+    func previewColorMatch(_ match: ColorMatch?, on info: DisplayInfo) {
+        previewedColorMatches[info.id] = match
+        GammaRamp.setColorMatch(colorMatch(for: info), displayID: info.id)
+    }
+
+    func saveColorMatch(_ match: ColorMatch, for info: DisplayInfo) {
+        DisplaySettingsStore.setColorMatch(match, for: info.persistenceKey)
+        previewColorMatch(nil, on: info)
     }
 }

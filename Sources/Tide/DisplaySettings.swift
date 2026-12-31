@@ -3,7 +3,8 @@ import Foundation
 /// Persisted display settings — same shape as ScrollSettingsStore and
 /// SpeedMeterSettingsStore.
 ///
-/// Deliberately narrow: only the *software-dimmed* brightness is stored.
+/// Deliberately narrow: of the brightness and volume values, only the
+/// *software-dimmed* brightness is stored.
 /// The built-in panel's brightness is remembered by macOS, and a DDC
 /// monitor keeps brightness and volume in its own firmware, so saving
 /// those here and re-applying them at launch would do nothing useful and
@@ -20,6 +21,7 @@ enum DisplaySettingsStore {
     private static let forceGammaKey = "Display.forceGamma"
     private static let useVolumeKeysKey = "Display.useVolumeKeys"
     private static let gammaBrightnessKeyPrefix = "Display.brightness."
+    private static let colorMatchKeyPrefix = "Display.colorMatch."
     private static let virtualHiDPIKeyPrefix = "Display.hiDPI."
 
     /// Master switch for the whole Displays section of the menu. On by
@@ -60,6 +62,23 @@ enum DisplaySettingsStore {
 
     static func setGammaBrightness(_ value: Float, for key: String) {
         defaults.set(Double(min(max(value, 0), 1)), forKey: gammaBrightnessKeyPrefix + key)
+    }
+
+    /// The colour match made for this display, stored for the same reason
+    /// as the gamma value: it's part of the same ramp.
+    static func colorMatch(for key: String) -> ColorMatch {
+        guard let saved = defaults.dictionary(forKey: colorMatchKeyPrefix + key) as? [String: Double] else {
+            return .neutral
+        }
+        func value(_ name: String) -> Float { Float(min(max(saved[name] ?? 0, -1), 1)) }
+        return ColorMatch(warmth: value("warmth"), tint: value("tint"), midtones: value("midtones"))
+    }
+
+    static func setColorMatch(_ match: ColorMatch, for key: String) {
+        guard match != .neutral else { return defaults.removeObject(forKey: colorMatchKeyPrefix + key) }
+        defaults.set([
+            "warmth": Double(match.warmth), "tint": Double(match.tint), "midtones": Double(match.midtones)
+        ], forKey: colorMatchKeyPrefix + key)
     }
 
     /// The HiDPI setup Tide has to recreate for this display, or nil if it

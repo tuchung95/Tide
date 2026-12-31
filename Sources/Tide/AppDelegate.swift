@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let copySoundManager = CopySoundManager()
     private let displayController = DisplayController()
     private let displayModeController = DisplayModeController()
+    private lazy var colorMatchController = ColorMatchController(displayController: displayController)
     private lazy var volumeKeyManager = MonitorVolumeKeyManager(displayController: displayController)
     private let volumeHUD = VolumeHUD()
     private let screenshotManager = ScreenshotManager()
@@ -94,6 +95,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         displayController.start()
         displayModeController.start()
+        // The checkmark and the brightness slider may both be out of date
+        // after a colour match.
+        colorMatchController.onFinish = { [weak self] in
+            self?.rebuildDisplaySection()
+        }
 
         // Same silent-at-launch treatment as the scroll tap: if the
         // Accessibility permission has gone away, retry quietly in the
@@ -479,9 +485,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let modeMenu = DisplayModeMenu(info: display.info, controller: displayModeController)
             displayModeMenus.append(modeMenu)
             modeMenu.items.forEach(insert)
+            insert(makeColorMatchItem(for: display.info))
         }
 
         insert(.separator())
+    }
+
+    /// A monitor gets matched; a MacBook's own screen is what the others
+    /// are matched to, including monitors on another Mac.
+    private func makeColorMatchItem(for info: DisplayInfo) -> NSMenuItem {
+        let item = info.isBuiltIn
+            ? makeItem("Show Color Reference", action: #selector(showColorReference), symbol: "paintpalette")
+            : makeItem("Match Colors to MacBook…", action: #selector(matchColors(_:)), symbol: "paintpalette")
+        item.representedObject = info
+        if !info.isBuiltIn, displayController.colorMatch(for: info) != .neutral { item.state = .on }
+        return item
+    }
+
+    @objc private func matchColors(_ sender: NSMenuItem) {
+        guard let info = sender.representedObject as? DisplayInfo else { return }
+        colorMatchController.begin(on: info)
+    }
+
+    @objc private func showColorReference() {
+        colorMatchController.showReference()
     }
 
     /// A non-clickable section title ("Displays", "Screenshot"), lined up

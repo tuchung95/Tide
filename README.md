@@ -37,7 +37,7 @@ macOS chỉ cho chỉnh độ sáng của màn hình built-in; với màn hình 
 | Ngoài, không có DDC | làm mờ bằng gamma | — |
 
 - **DDC/CI** là giao thức mà chính menu OSD của monitor dùng, chạy qua cáp video, nên chỉnh từ Tide giống hệt bấm nút trên màn. Hầu hết monitor rời đều hỗ trợ; TV, màn qua hub/KVM rẻ tiền thì thường không.
-- Màn không có DDC sẽ rơi về **làm mờ bằng gamma**: hình tối đi nhưng đèn nền vẫn sáng như cũ, nên mất một ít độ tương phản ở vùng tối. Chỉ dùng khi không còn cách nào khác, và chỉ giảm được xuống 25% chứ không tắt hẳn (màn đen thui thì không còn thấy menu để chỉnh lại). Đây cũng là giá trị duy nhất Tide tự nhớ — macOS đã nhớ độ sáng màn built-in, monitor DDC nhớ trong firmware của nó, còn gamma thì mất sạch mỗi khi thoát app hoặc rút cáp.
+- Màn không có DDC sẽ rơi về **làm mờ bằng gamma**: hình tối đi nhưng đèn nền vẫn sáng như cũ, nên mất một ít độ tương phản ở vùng tối. Chỉ dùng khi không còn cách nào khác, và chỉ giảm được xuống 25% chứ không tắt hẳn (màn đen thui thì không còn thấy menu để chỉnh lại). Đây cũng là mức sáng duy nhất Tide tự nhớ — macOS đã nhớ độ sáng màn built-in, monitor DDC nhớ trong firmware của nó, còn gamma thì mất sạch mỗi khi thoát app hoặc rút cáp.
 - Cắm/rút màn hình thì menu tự cập nhật (chờ 1.5s cho sắp xếp màn hình ổn định rồi mới dò, vì monitor đang khởi động không trả lời DDC).
 - Riêng phần slider không cần cấp quyền gì thêm.
 
@@ -55,6 +55,17 @@ Vài điều nên biết:
 - HiDPI bằng màn ảo chỉ tồn tại khi Tide đang chạy: thoát app là màn về như thường, mở lại hoặc cắm lại màn thì Tide tự bật lại. Độ phân giải và Hz thường thì macOS tự nhớ.
 - HiDPI không thêm pixel cho tấm nền: hình được vẽ gấp đôi rồi thu lại, nên mịn hơn chứ không nét bằng màn Retina thật, và GPU phải làm việc nhiều hơn.
 - Không bật được HiDPI bằng màn ảo khi màn đang xoay dọc. `CGVirtualDisplay` là API riêng của macOS; nếu bản macOS sau bỏ nó thì mục HiDPI tự ẩn.
+
+### Cân màu theo màn MacBook
+
+Màn hình ngoài đặt cạnh MacBook thường lệch màu: trắng ngả xanh hoặc ngả vàng, xám đậm nhạt khác nhau. **Match Colors to MacBook…** (dưới mỗi màn hình ngoài trong menu) cho chỉnh màn ngoài tới khi nhìn giống màn MacBook.
+
+- Cả hai màn cùng hiện một thẻ màu mẫu: trắng, 5 mức xám, 6 màu thường gặp. Kéo **Brightness → Warmth → Tint → Midtones** theo thứ tự đó, màn ngoài đổi ngay khi kéo. **Done** để lưu, **Esc** để bỏ, **Reset Colors** rồi **Done** để về màu gốc.
+- **MacBook là máy riêng** (vd. màn hình cắm vào Mac mini): mở Tide trên MacBook, chọn **Show Color Reference** để nó hiện thẻ màu mẫu, đặt cạnh màn hình rồi chỉnh trên máy kia.
+- Tắt **True Tone** và **Night Shift** trên cả hai máy trước khi cân, vì chúng làm màu trắng đổi theo ánh sáng phòng và giờ trong ngày.
+- So bằng mắt chứ không đo: máy Mac không có cách nào biết màn hình thật sự phát ra màu gì. Cần chính xác tuyệt đối thì phải dùng thiết bị đo màu.
+- Chỉnh bằng gamma, chồng lên profile màu của màn, nên cân được trắng, xám và tương phản, nhưng không làm màn hiện được màu mà tấm nền không có. Mỗi kênh màu chỉ giảm được chứ không tăng, nên chỉnh càng nhiều màn càng tối đi một chút; bù lại bằng Brightness.
+- Mỗi màn hình nhớ riêng, menu có dấu ✓ khi đang áp dụng. Chỉ có tác dụng khi Tide đang chạy.
 
 ### Phím âm lượng cho loa màn hình
 
