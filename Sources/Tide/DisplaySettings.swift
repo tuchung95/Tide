@@ -22,6 +22,7 @@ enum DisplaySettingsStore {
     private static let useVolumeKeysKey = "Display.useVolumeKeys"
     private static let gammaBrightnessKeyPrefix = "Display.brightness."
     private static let colorMatchKeyPrefix = "Display.colorMatch."
+    private static let importedProfileKeyPrefix = "Display.importedProfile."
     private static let virtualHiDPIKeyPrefix = "Display.hiDPI."
 
     /// Master switch for the whole Displays section of the menu. On by
@@ -79,6 +80,16 @@ enum DisplaySettingsStore {
         defaults.set([
             "warmth": Double(match.warmth), "tint": Double(match.tint), "midtones": Double(match.midtones)
         ], forKey: colorMatchKeyPrefix + key)
+    }
+
+    /// The colour profile last imported for this display, so the menu can
+    /// offer it again. Whether it's in use is macOS's to remember.
+    static func importedProfile(for key: String) -> URL? {
+        defaults.string(forKey: importedProfileKeyPrefix + key).map { URL(fileURLWithPath: $0) }
+    }
+
+    static func setImportedProfile(_ url: URL, for key: String) {
+        defaults.set(url.path, forKey: importedProfileKeyPrefix + key)
     }
 
     /// The HiDPI setup Tide has to recreate for this display, or nil if it

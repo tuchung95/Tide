@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// menu opens (see menuWillOpen).
     private var brightnessSliders: [CGDirectDisplayID: MenuSliderView] = [:]
     private var displayModeMenus: [DisplayModeMenu] = []
+    private var colorProfileMenus: [ColorProfileMenu] = []
 
     private let networkMonitor = NetworkMonitor()
     private let scrollDirectionManager = ScrollDirectionManager()
@@ -156,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             brightnessSliders[displayID]?.setValue(brightness)
         }
         displayModeMenus.forEach { $0.refresh() }
+        colorProfileMenus.forEach { $0.refresh() }
 
         if let info = publicNetworkInfo {
             applyPublicNetworkInfo(info)
@@ -438,6 +440,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         displayMenuItems.removeAll()
         brightnessSliders.removeAll()
         displayModeMenus.removeAll()
+        colorProfileMenus.removeAll()
 
         let displays = displayController.displays
         guard !displays.isEmpty else { return }
@@ -485,26 +488,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let modeMenu = DisplayModeMenu(info: display.info, controller: displayModeController)
             displayModeMenus.append(modeMenu)
             modeMenu.items.forEach(insert)
-            insert(makeColorMatchItem(for: display.info))
+            if !display.info.isBuiltIn {
+                let profileMenu = ColorProfileMenu(info: display.info)
+                colorProfileMenus.append(profileMenu)
+                insert(profileMenu.item)
+            }
+            insert(makeColorMatchItem(
+                for: display.info,
+                others: displays.map(\.info).filter { !$0.isBuiltIn && $0.id != display.info.id }
+            ))
         }
 
         insert(.separator())
     }
 
-    /// A monitor gets matched; a MacBook's own screen is what the others
-    /// are matched to, including monitors on another Mac.
-    private func makeColorMatchItem(for info: DisplayInfo) -> NSMenuItem {
-        let item = info.isBuiltIn
-            ? makeItem("Show Color Reference", action: #selector(showColorReference), symbol: "paintpalette")
-            : makeItem("Match Colors to MacBook…", action: #selector(matchColors(_:)), symbol: "paintpalette")
-        item.representedObject = info
-        if !info.isBuiltIn, displayController.colorMatch(for: info) != .neutral { item.state = .on }
+    private struct ColorMatchChoice {
+        let info: DisplayInfo
+        /// nil for the MacBook.
+        let reference: DisplayInfo?
+    }
+
+    /// A monitor gets matched, to a MacBook or to one of the `others`; a
+    /// MacBook's own screen is only ever what the rest are matched to,
+    /// including monitors on another Mac.
+    private func makeColorMatchItem(for info: DisplayInfo, others: [DisplayInfo]) -> NSMenuItem {
+        guard !info.isBuiltIn else {
+            return makeItem("Show Color Reference", action: #selector(showColorReference), symbol: "paintpalette")
+        }
+        func choice(_ title: String, _ reference: DisplayInfo?, symbol: String? = nil) -> NSMenuItem {
+            let item = makeItem(title, action: #selector(matchColors(_:)), symbol: symbol)
+            item.representedObject = ColorMatchChoice(info: info, reference: reference)
+            return item
+        }
+
+        let item: NSMenuItem
+        if others.isEmpty {
+            item = choice("Match Colors to MacBook…", nil, symbol: "paintpalette")
+        } else {
+            item = makeItem("Match Colors", action: nil, symbol: "paintpalette")
+            let submenu = NSMenu()
+            submenu.items = others.map { choice("To “\($0.name)”…", $0) } + [choice("To MacBook…", nil)]
+            item.submenu = submenu
+        }
+        if displayController.colorMatch(for: info) != .neutral { item.state = .on }
         return item
     }
 
     @objc private func matchColors(_ sender: NSMenuItem) {
-        guard let info = sender.representedObject as? DisplayInfo else { return }
-        colorMatchController.begin(on: info)
+        guard let choice = sender.representedObject as? ColorMatchChoice else { return }
+        colorMatchController.begin(on: choice.info, matching: choice.reference)
     }
 
     @objc private func showColorReference() {

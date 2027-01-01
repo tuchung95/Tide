@@ -1,6 +1,7 @@
 import AppKit
 
-/// Matching an external display's colours to a MacBook's by eye.
+/// Matching an external display's colours to a MacBook's, or to another
+/// external display's, by eye.
 ///
 /// The same card of samples fills both screens, and the sliders on the
 /// external one change its colour ramp until the two look alike. It has to
@@ -10,6 +11,9 @@ import AppKit
 /// The MacBook doesn't have to be the Mac the monitor is plugged into.
 /// Tide on a MacBook standing next to it can show the card by itself — see
 /// showReference().
+///
+/// An external reference that has a profile made by measuring it gives the
+/// sliders a head start: see ColorMatch.estimate.
 final class ColorMatchController: NSObject {
 
     /// Fired after the cards are gone, whether or not anything was saved.
@@ -17,6 +21,8 @@ final class ColorMatchController: NSObject {
 
     private struct Session {
         let info: DisplayInfo
+        /// nil for the MacBook.
+        let reference: DisplayInfo?
         let originalBrightness: Float
         let window: CardWindow
     }
@@ -47,24 +53,46 @@ final class ColorMatchController: NSObject {
 
     // MARK: - Starting and finishing
 
-    /// Starts matching `info`'s display.
-    func begin(on info: DisplayInfo) {
+    /// Starts matching `info`'s display to `reference`, or to the MacBook
+    /// if that's nil.
+    func begin(on info: DisplayInfo, matching reference: DisplayInfo? = nil) {
         close()
         guard let screen = Self.screen(showing: info.id),
               let display = displayController.displays.first(where: { $0.info.id == info.id })
         else { return }
 
-        let match = displayController.colorMatch(for: info)
+        // Only a display without a match yet gets the head start: one made
+        // by eye is better than anything worked out.
+        let saved = displayController.colorMatch(for: info)
+        let estimate = saved == .neutral ? reference.flatMap { self.estimate(for: info, like: $0) } : nil
+        let match = estimate ?? saved
         brightnessSlider.floatValue = display.brightness
         warmthSlider.floatValue = match.warmth
         tintSlider.floatValue = match.tint
         midtonesSlider.floatValue = match.midtones
 
-        let window = CardWindow(footer: makeControls(for: info), takesKeyboard: true)
-        session = Session(info: info, originalBrightness: display.brightness, window: window)
+        let controls = makeControls(for: info, matching: reference, isEstimated: estimate != nil)
+        let window = CardWindow(footer: controls, takesKeyboard: true)
+        session = Session(
+            info: info, reference: reference, originalBrightness: display.brightness, window: window
+        )
+        if estimate != nil { matchMoved() }
         window.cover(screen)
         updateReference()
         takeFocus(window)
+    }
+
+    /// Without a measured profile on the reference there's nothing to work
+    /// from: what monitors claim about their own colours is no better than
+    /// leaving the sliders alone.
+    private func estimate(for info: DisplayInfo, like reference: DisplayInfo) -> ColorMatch? {
+        guard DisplayProfile.custom(for: reference.id) != nil,
+              let light = DisplayLight(displayID: info.id),
+              let referenceLight = DisplayLight(displayID: reference.id)
+        else { return nil }
+        return ColorMatch.estimate(
+            for: light, like: referenceLight, adjustedBy: displayController.colorMatch(for: reference)
+        )
     }
 
     /// Fills this MacBook's own screen with the card, to match a monitor on
@@ -124,8 +152,8 @@ final class ColorMatchController: NSObject {
 
     // MARK: - Screens
 
-    /// A MacBook's lid opening or closing mid-way brings the reference card
-    /// along or takes it away; losing the monitor itself ends the match.
+    /// A MacBook's lid opening or closing mid-way, or the reference monitor
+    /// coming or going, brings its card along or takes it away; losing the monitor itself ends the match.
     private func screensChanged() {
         if let session {
             guard let screen = Self.screen(showing: session.info.id) else { return cancel() }
@@ -139,7 +167,8 @@ final class ColorMatchController: NSObject {
     }
 
     private func updateReference() {
-        guard let screen = Self.builtInScreen else {
+        let screen = session?.reference.map { Self.screen(showing: $0.id) } ?? Self.builtInScreen
+        guard let screen else {
             referenceWindow?.orderOut(nil)
             referenceWindow = nil
             return
@@ -191,10 +220,19 @@ final class ColorMatchController: NSObject {
         matchMoved()
     }
 
-    private func makeControls(for info: DisplayInfo) -> NSView {
+    private func makeControls(
+        for info: DisplayInfo, matching reference: DisplayInfo?, isEstimated: Bool
+    ) -> NSView {
+        let hint: String
+        if let reference {
+            hint = (isEstimated ? "Warmth and Tint start from the color profile of “\(reference.name)”. " : "")
+                + "Turn off Night Shift first."
+        } else {
+            hint = "If the MacBook is a separate Mac, choose Show Color Reference in Tide’s menu there. Turn off True Tone and Night Shift first."
+        }
         let text = Self.makeText(
-            title: "Match “\(info.name)” to the MacBook",
-            body: "Work from the top slider down until the card looks the same on both screens: brightness and warmth on the white, midtones on the greys.\n\nIf the MacBook is a separate Mac, choose Show Color Reference in Tide’s menu there. Turn off True Tone and Night Shift first."
+            title: "Match “\(info.name)” to \(reference.map { "“\($0.name)”" } ?? "the MacBook")",
+            body: "Work from the top slider down until the card looks the same on both screens: brightness and warmth on the white, midtones on the greys.\n\n\(hint)"
         )
 
         let rows: [(String, String, NSSlider, String)] = [

@@ -65,9 +65,21 @@ Màn hình ngoài đặt cạnh MacBook thường lệch màu: trắng ngả xan
 - Cả hai màn cùng hiện một thẻ màu mẫu: trắng, 5 mức xám, 6 màu thường gặp. Kéo **Brightness → Warmth → Tint → Midtones** theo thứ tự đó, màn ngoài đổi ngay khi kéo. **Done** để lưu, **Esc** để bỏ, **Reset Colors** rồi **Done** để về màu gốc.
 - **MacBook là máy riêng** (vd. màn hình cắm vào Mac mini): mở Tide trên MacBook, chọn **Show Color Reference** để nó hiện thẻ màu mẫu, đặt cạnh màn hình rồi chỉnh trên máy kia.
 - Tắt **True Tone** và **Night Shift** trên cả hai máy trước khi cân, vì chúng làm màu trắng đổi theo ánh sáng phòng và giờ trong ngày.
+- **Lấy màn ngoài khác làm chuẩn:** khi cắm từ hai màn ngoài trở lên, mục này thành **Match Colors ▸** với lựa chọn **To “tên màn”…**. Nếu màn chuẩn đang dùng profile đã nhập (xem dưới), Tide đặt sẵn Warmth và Tint theo điểm trắng trong profile đó; màn đã cân rồi thì giữ mức cũ. Mức đặt sẵn chỉ là điểm bắt đầu, vì Tide chỉ biết màn kia qua thông số nó tự khai, trừ khi màn đó cũng có profile đo.
 - So bằng mắt chứ không đo: máy Mac không có cách nào biết màn hình thật sự phát ra màu gì. Cần chính xác tuyệt đối thì phải dùng thiết bị đo màu.
 - Chỉnh bằng gamma, chồng lên profile màu của màn, nên cân được trắng, xám và tương phản, nhưng không làm màn hiện được màu mà tấm nền không có. Mỗi kênh màu chỉ giảm được chứ không tăng, nên chỉnh càng nhiều màn càng tối đi một chút; bù lại bằng Brightness.
 - Mỗi màn hình nhớ riêng, menu có dấu ✓ khi đang áp dụng. Chỉ có tác dụng khi Tide đang chạy.
+
+### Nhập profile màu (ICC)
+
+Nếu có file cân màu đo bằng thiết bị cho màn hình ngoài, chọn **Color Profile → Import…** dưới màn đó trong menu.
+
+- Nhận `.icc`, `.icm`, hoặc nguyên file `.zip` mà DisplayCAL xuất ra (bên trong phải có đúng một profile).
+- **macOS Default** và profile đã nhập nằm cùng menu, bấm để đổi qua lại. Mỗi màn nhớ profile nhập gần nhất.
+- **Leave out the lookup table** (bật sẵn) bỏ bảng LUT 3D, giữ đường cong cân xám và màu gốc đã đo. Muốn dùng nguyên bản thì bỏ chọn rồi nhập lại.
+- Profile ghi là của model khác thì Tide hỏi lại trước khi dùng.
+- File được chép vào `~/Library/ColorSync/Profiles`. macOS tự nhớ lựa chọn này nên vẫn có tác dụng khi Tide không chạy.
+- Chỉnh màu bằng **Match Colors to MacBook…** chồng lên profile. Muốn đúng theo số đo thì **Reset Colors** trước.
 
 ### Phím âm lượng cho loa màn hình
 

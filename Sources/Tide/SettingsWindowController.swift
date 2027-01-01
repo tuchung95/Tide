@@ -1089,7 +1089,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         card.widthAnchor.constraint(equalToConstant: Self.paneCardWidth).isActive = true
         stack.addArrangedSubview(card)
 
-        let caption = NSTextField(wrappingLabelWithString: "Brightness, volume, HiDPI, resolution, refresh rate and color matching for every connected display live in Tide’s menu bar menu.\n\nWhen sound plays through a monitor’s own speakers, macOS can’t change their volume and the volume keys do nothing. Turn this on to let Tide handle those keys over DDC instead. Requires Accessibility permission.")
+        let caption = NSTextField(wrappingLabelWithString: "Brightness, volume, HiDPI, resolution, refresh rate, color profile and color matching for every connected display live in Tide’s menu bar menu.\n\nWhen sound plays through a monitor’s own speakers, macOS can’t change their volume and the volume keys do nothing. Turn this on to let Tide handle those keys over DDC instead. Requires Accessibility permission.")
         caption.font = NSFont.systemFont(ofSize: 11)
         caption.textColor = .secondaryLabelColor
 
