@@ -49,7 +49,13 @@ fi
 
 echo "Compiling release binary..."
 mkdir -p .build/release
+# Without an explicit -target, swiftc stamps the build Mac's own macOS version
+# into the binary as its minimum, so a release built on a newer macOS refuses
+# to launch (error -10825) on anything older, whatever Info.plist says. Read
+# from Info.plist so the two can't disagree.
+MIN_MACOS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "Resources/Info.plist")
 swiftc -O -whole-module-optimization \
+    -target "$(uname -m)-apple-macosx${MIN_MACOS}" \
     -o ".build/release/${APP_NAME}" \
     "${SOURCES[@]}"
 
